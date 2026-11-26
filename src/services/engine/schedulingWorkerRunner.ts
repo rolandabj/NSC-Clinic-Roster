@@ -87,7 +87,7 @@ function restoreSeed(input: SchedulingRunInput, constructed: Assignment[], dates
   const presence = { leaveEntries: input.leaveEntries, locks: input.locks,
     availabilityRequests: input.clinicSetup.availabilityRequests || [] };
   const context = { ...presence, nurses: input.nurses, doctors: input.doctors, roles: input.roles,
-    specialties: input.specialties, sessions: input.sessions };
+    specialties: input.specialties, sessions: input.sessions, rules: input.rules };
   return normalizeGeneratedDoctorCoverage({ assignments: result, dates, sessions: input.sessions, duties: input.dutyWindows,
     nurses: input.nurses, doctors: input.doctors, roles: input.roles, clinic: resolveClinicSetup(input.clinicSetup), minFreeNurses: 0,
     movable: a => a.source === 'GENERATED' && !a.locked && selected.has(a.date),
@@ -108,7 +108,7 @@ function finalPairings(input: SchedulingRunInput, assignments: Assignment[], dat
   const nurses = new Map(input.nurses.map(applyPreferenceFocus).map(n => [n.id, n]));
   const duties = new Map(input.dutyWindows.map(d => [d.id, d]));
   const context = { nurses: input.nurses, doctors: input.doctors, sessions: input.sessions, roles: input.roles,
-    specialties: input.specialties, leaveEntries: input.leaveEntries, locks: input.locks,
+    specialties: input.specialties, rules: input.rules, leaveEntries: input.leaveEntries, locks: input.locks,
     availabilityRequests: input.clinicSetup.availabilityRequests || [] };
   const stats = { doctorSessionsTotal: 0, doctorPriority1PairingsCount: 0, doctorPriority2PairingsCount: 0,
     doctorPriority3PlusPairingsCount: 0, doctorSpecialtyPairingsCount: 0, doctorFallbackPairingsCount: 0 };

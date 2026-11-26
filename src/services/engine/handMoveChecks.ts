@@ -34,7 +34,7 @@ export function recordManualSwapOverlaps(assignments: Assignment[], changedIds: 
   const changed = new Set(changedIds);
   const context: ManualDoctorOverlapContext = { nurses: ctx.nurses, dutyWindows: ctx.dutyWindows,
     doctors: ctx.doctors || [], specialties: ctx.specialties || [], sessions: ctx.sessions || [], roles: ctx.roles,
-    leaveEntries: ctx.leaveEntries, locks: ctx.locks, availabilityRequests: ctx.availabilityRequests };
+    rules: ctx.rules, leaveEntries: ctx.leaveEntries, locks: ctx.locks, availabilityRequests: ctx.availabilityRequests };
   return assignments.map(a => changed.has(a.id) ? recordManualDoctorOverlaps(a, assignments, context, actor, recordedAt) : a);
 }
 

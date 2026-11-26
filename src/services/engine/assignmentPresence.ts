@@ -1,9 +1,10 @@
-import type { Assignment, AvailabilityRequest, ClinicalRole, Doctor, DoctorSession, LeaveEntry, LockEntry, Nurse, Specialty } from '../../types';
+import type { Assignment, AvailabilityRequest, ClinicalRole, Doctor, DoctorSession, LeaveEntry, LockEntry, Nurse, Rule, Specialty } from '../../types';
 import { assignmentDoctorIds } from './clinicModel';
 import { hasAllocationReview } from './allocationReview';
 import { isAgreedException, isLastResortShift } from './lastResort';
 import { outsideNurseList } from './nurseList';
 import { isExclusiveNurseClinic } from './nurseClinicUtils';
+import { profileAllocationSetting } from './profileAllocation';
 
 export interface AvailabilityContext {
   leaveEntries: readonly LeaveEntry[];
@@ -16,6 +17,7 @@ export interface DoctorCoverageContext extends AvailabilityContext {
   doctors: Doctor[];
   specialties: Specialty[];
   sessions: DoctorSession[];
+  rules?: readonly Rule[];
 }
 
 /** A saved shift does not make an absent or inactive nurse available for cover. */
@@ -32,10 +34,15 @@ export function assignmentCanCoverDoctor(a: Assignment, ctx: DoctorCoverageConte
   if (!nurseIsAvailable(nurse, a.date, ctx) || !nurse?.isClinicNurse || isExclusiveNurseClinic(nurse, ctx.roles)) return false;
   const ids = assignmentDoctorIds(a);
   if (!ids.length || (doctorId && !ids.includes(doctorId))) return false;
+  const { mode } = profileAllocationSetting(ctx.rules);
   return (doctorId ? [doctorId] : ids).every(id => {
     const outside = outsideNurseList(nurse, { ...a, doctorId: id, secondDoctorId: undefined }, ctx);
     if (!outside) return true;
-    // Legacy allocation exceptions remain reviewable. They cannot grant clinical permission.
-    return !outside.eligibility && (isLastResortShift(a) || isAgreedException(a) || hasAllocationReview(a));
+    // Separate clinical eligibility can never be bypassed by a rule setting or exception.
+    if (outside.eligibility) return false;
+    // When "Doctors in the profile" is Try to (SOFT) or Off, preference-list pairings count as valid cover.
+    if (mode !== 'HARD') return true;
+    // In Must (HARD) mode, legacy allocation exceptions remain reviewable.
+    return isLastResortShift(a) || isAgreedException(a) || hasAllocationReview(a);
   });
 }

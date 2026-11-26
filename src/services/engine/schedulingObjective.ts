@@ -5,6 +5,7 @@ import { checkAssignment } from './assignmentChecks';
 import { assignmentCanCoverDoctor, nurseIsAvailable } from './assignmentPresence';
 import { applyPreferenceFocus } from './preferenceOrder';
 import { outsideNurseList } from './nurseList';
+import { profileAllocationSetting } from './profileAllocation';
 import { hasAllocationReview } from './allocationReview';
 import { isAgreedException, isLastResortShift } from './lastResort';
 import { canBeFreeNurse, coverageSlots, doctorCoverageFingerprint, doctorSessionsOn, effectiveDoctorCoverage, isFreeDuring,
@@ -103,7 +104,8 @@ export function createSchedulingObjective(input: SchedulingObjectiveInput) {
   const requests = [...new Map([...(input.clinicSetup?.availabilityRequests || []), ...(input.availabilityRequests || [])]
     .map(r => [r.id, r])).values()];
   const presence = { leaveEntries, locks, availabilityRequests: requests };
-  const doctorContext = { ...presence, nurses, roles, doctors, specialties, sessions };
+  const doctorContext = { ...presence, nurses, roles, doctors, specialties, sessions, rules };
+  const profileAllocation = profileAllocationSetting(rules);
   const dates: string[] = [];
   for (let day = new Date(`${schedule.startDate}T00:00:00Z`); day.toISOString().slice(0, 10) <= schedule.endDate;
     day.setUTCDate(day.getUTCDate() + 1)) dates.push(day.toISOString().slice(0, 10));
@@ -195,6 +197,7 @@ export function createSchedulingObjective(input: SchedulingObjectiveInput) {
   const rankCache = new Map<string, number>();
   const unranked = Math.max(0, ...nurses.flatMap(n => (n.preferences || []).map(p => p.rank))) + 1;
   const rank = (nurseId: string, doctorId: string, date: string) => {
+    if (!profileAllocation.enabled) return 0;
     const key = `${nurseId}|${doctorId}|${date}`;
     if (!rankCache.has(key)) {
       const nurse = nurseMap.get(nurseId);

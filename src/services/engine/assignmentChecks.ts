@@ -20,6 +20,7 @@ import { resolveRule, LATE_DUTY_RULE_WORDS } from './SchedulingEngine';
 import { isExclusiveNurseClinic } from './nurseClinicUtils';
 import { bloodCollectionRole, canBeFreeNurse, nurseClinicRoleOf } from './clinicModel';
 import { outsideNurseList } from './nurseList';
+import { profileAllocationSetting } from './profileAllocation';
 import { heaviestWeekAround, WEEK_HOURS_RULE, weekHoursSetting } from './weekHours';
 import { dutyDurationHours } from '../hours/hoursBalance';
 import { doctorPairingProblems } from './doctorPairing';
@@ -222,6 +223,7 @@ export function listProblem(ctx: AssignmentCheckContext, cell: Assignment): stri
   const outside = outsideNurseList(nurse, cell, { doctors: ctx.doctors, specialties: ctx.specialties, sessions: ctx.sessions || [] });
   if (!outside) return null;
   if (outside.eligibility) return `${nurse.fullName} is not eligible for ${outside.name}`;
+  if (!profileAllocationSetting(ctx.rules).hard) return null;
   return outside.kind === 'DOCTOR'
     ? `${outside.name} isn't in ${nurse.fullName}'s list`
     : `${outside.name} isn't one of ${nurse.fullName}'s specialties`;

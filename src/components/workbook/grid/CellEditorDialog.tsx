@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { Calendar, Check, Star, Stethoscope, Trash2 } from 'lucide-react';
-import type { AssignmentKind, ClinicalRole, Doctor, DoctorCoverageInterval, DoctorSession, DutyWindow, LeaveType, Nurse, PublicHoliday, Specialty } from '../../../types';
+import type { AssignmentKind, ClinicalRole, Doctor, DoctorCoverageInterval, DoctorSession, DutyWindow, LeaveType, Nurse, PublicHoliday, Rule, Specialty } from '../../../types';
 import { isExclusiveNurseClinic } from '../../../services/engine/nurseClinicUtils';
 import { formatDayDate } from '../../../utils/dateUtils';
 import { readableTextOn } from '../../../utils/colorContrast';
@@ -9,6 +9,7 @@ import { doctorCoverageDraftOf, manualDoctorCoverageOf } from '../../../services
 import { doctorPairingProblems } from '../../../services/engine/doctorPairing';
 import { DoctorCoverageFields } from './DoctorCoverageFields';
 import { outsideNurseList } from '../../../services/engine/nurseList';
+import { profileAllocationSetting } from '../../../services/engine/profileAllocation';
 
 /** A choice among a few, as a pressed or not pressed button. */
 const choiceClass = (on: boolean) =>
@@ -48,6 +49,7 @@ interface CellEditorDialogProps {
   specialties: Specialty[];
   specialtyMap: Map<string, Specialty>;
   holidayByDate: Map<string, PublicHoliday>;
+  rules?: Rule[];
   onClose: () => void;
   /** Saves the choice; the grid closes the editor once it is saved. */
   onSave: (choice: CellChoice) => void;
@@ -73,6 +75,7 @@ export const CellEditorDialog: React.FC<CellEditorDialogProps> = ({
   specialties,
   specialtyMap,
   holidayByDate,
+  rules,
   onClose,
   onSave,
   onClear,
@@ -135,6 +138,7 @@ export const CellEditorDialog: React.FC<CellEditorDialogProps> = ({
   };
 
   const activeNurse = nurseMap.get(editorTarget.nurseId);
+  const profileAllocation = profileAllocationSetting(rules);
   const notEligible = (doctorId: string) => activeNurse?.doctorEligibility != null && !!outsideNurseList(activeNurse,
     { kind: 'DOCTOR', doctorId, date: editorTarget.date }, { doctors, specialties, sessions });
   const isTargetExclusiveNC = activeNurse ? isExclusiveNurseClinic(activeNurse, roles) : false;
@@ -142,7 +146,8 @@ export const CellEditorDialog: React.FC<CellEditorDialogProps> = ({
 
   /** Why the doctor or department chosen is not one of the nurse's usual ones, or ''. */
   const mismatch = (() => {
-    if (isTargetExclusiveNC || nurseSpecificPrefs.length === 0) return '';
+    if (isTargetExclusiveNC || nurseSpecificPrefs.length === 0 || !profileAllocation.enabled) return '';
+    const consequence = profileAllocation.soft ? 'This will show as a check, not a block.' : 'This will show as a problem.';
     const matchesCode = (refId: string, sp?: Specialty) => {
       if (!sp) return false;
       const ref = refId.toLowerCase();
@@ -163,12 +168,12 @@ export const CellEditorDialog: React.FC<CellEditorDialogProps> = ({
           (p) => p.kind === 'SPECIALTY' && (selDocSpecIds.includes(p.refId) || selDocSpecIds.some((sid) => matchesCode(p.refId, specialtyMap.get(sid))))
         );
         if (!matchesDoc && !matchesSpec)
-          return `${selDoc ? withDr(selDoc.fullName) : 'This doctor'} is not one of ${activeNurse?.fullName}'s usual doctors or departments. This will show as a problem.`;
+          return `${selDoc ? withDr(selDoc.fullName) : 'This doctor'} is not one of ${activeNurse?.fullName}'s usual doctors or departments. ${consequence}`;
       }
     } else if (editorKind === 'SPECIALTY') {
       const selSpec = specialties.find((sp) => sp.id === editorTargetRefId);
       const matchesSpec = nurseSpecificPrefs.some((p) => p.kind === 'SPECIALTY' && (p.refId === editorTargetRefId || matchesCode(p.refId, selSpec)));
-      if (!matchesSpec) return `${selSpec?.name || 'This department'} is not one of ${activeNurse?.fullName}'s usual departments. This will show as a problem.`;
+      if (!matchesSpec) return `${selSpec?.name || 'This department'} is not one of ${activeNurse?.fullName}'s usual departments. ${consequence}`;
     }
     return '';
   })();
@@ -264,7 +269,7 @@ export const CellEditorDialog: React.FC<CellEditorDialogProps> = ({
                 </Notice>
               )}
               {mismatch && (
-                <Notice tone="danger" title="Not one of this nurse's usual doctors">
+                <Notice tone={profileAllocation.soft ? 'warning' : 'danger'} title="Not one of this nurse's usual doctors">
                   {mismatch}
                 </Notice>
               )}

@@ -1,15 +1,17 @@
-import type { Assignment, Doctor, DoctorSession, Nurse, Specialty } from '../../types';
+import type { Assignment, Doctor, DoctorSession, Nurse, Rule, Specialty } from '../../types';
 import type { ValidationFinding, ValidationReport } from '../validation/ScheduleValidator';
 import { allocationSignature, approveAllocation, hasAllocationReview } from '../engine/allocationReview';
 import { outsideNurseList } from '../engine/nurseList';
+import { profileAllocationSetting } from '../engine/profileAllocation';
 import { formatDate } from '../../utils/dateUtils';
 import { assignmentDoctorIds } from '../engine/clinicModel';
 
 export interface AllocationDraft { signature: string; reason: string; confirmed: boolean }
 export type AllocationDrafts = Record<string, AllocationDraft>;
-export interface AllocationRefs { doctors: Doctor[]; specialties: Specialty[]; sessions: DoctorSession[] }
+export interface AllocationRefs { doctors: Doctor[]; specialties: Specialty[]; sessions: DoctorSession[]; rules?: readonly Rule[] }
 
 export function pendingAllocationReviews(assignments: Assignment[], nurses: Nurse[], refs: AllocationRefs) {
+  if (!profileAllocationSetting(refs.rules).hard) return [];
   return assignments.flatMap(assignment => {
     const nurse = nurses.find(n => n.id === assignment.nurseId);
     if (!nurse || nurse.doctorEligibility != null || hasAllocationReview(assignment)) return [];

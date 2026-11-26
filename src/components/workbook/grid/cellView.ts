@@ -9,11 +9,13 @@ import type {
   LeaveType,
   LockEntry,
   Nurse,
+  Rule,
   Specialty,
 } from '../../../types';
 import { leaveCreditOnDate } from '../../../services/hours/hoursPolicy';
 import { assignmentDoctorIds, nurseClinicRoleOf } from '../../../services/engine/clinicModel';
 import { outsideNurseList } from '../../../services/engine/nurseList';
+import { profileAllocationSetting, type ProfileAllocationMode } from '../../../services/engine/profileAllocation';
 import { isFloatShift } from '../../../services/engine/floatShift';
 import { describeRequest } from '../../../services/engine/explainCell';
 import { formatDayDate } from '../../../utils/dateUtils';
@@ -96,6 +98,7 @@ export interface CellLookups {
   /** Each doctor's short name for the cells (`shortDoctorNames`). */
   doctorShort: Map<string, string>;
   allocationRefs: { doctors: Doctor[]; specialties: Specialty[]; sessions: DoctorSession[] };
+  profileAllocationMode: ProfileAllocationMode;
 }
 
 /** A doctor's name without "Dr" in front. */
@@ -133,6 +136,7 @@ export function cellLookupsOf(lists: {
   specialties: Specialty[];
   leaveTypes: LeaveType[];
   sessions?: DoctorSession[];
+  rules?: Rule[];
 }): CellLookups {
   return {
     dutyMap: new Map(lists.dutyWindows.map((d) => [d.id, d])),
@@ -144,6 +148,7 @@ export function cellLookupsOf(lists: {
     nurseClinicRoleId: nurseClinicRoleOf(lists.roles)?.id,
     doctorShort: shortDoctorNames(lists.doctors),
     allocationRefs: { doctors: lists.doctors, specialties: lists.specialties, sessions: lists.sessions || [] },
+    profileAllocationMode: profileAllocationSetting(lists.rules).mode,
   };
 }
 
@@ -294,11 +299,12 @@ export function cellViewOf(facts: CellFacts, lookups: CellLookups): CellView {
   const secondDocPref = docPrefOf(secondDocId);
   const secondSpecPref = specPrefOf(secondDocObj, !!secondDocPref);
 
-  // The doctor or department against the nurse's list.
+  // The doctor or department against the nurse's list (skipped when "Doctors in the profile" is Off;
+  // separate clinical eligibility below is always checked).
   const hasSpecificAllocations = nurse.preferences?.some((p) => p.kind === 'DOCTOR' || p.kind === 'SPECIALTY');
   let mismatch = false;
   let mismatchReason = '';
-  if (asgn && hasSpecificAllocations) {
+  if (asgn && hasSpecificAllocations && lookups.profileAllocationMode !== 'OFF') {
     if (asgn.kind === 'DOCTOR' && asgn.doctorId) {
       for (const id of assignmentDoctorIds(asgn)) {
         const dObj = doctorMap.get(id);

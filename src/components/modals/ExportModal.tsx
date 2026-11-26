@@ -227,6 +227,7 @@ export const ExportModal: React.FC<ExportModalProps> = ({
         sessions,
         roles,
         specialties,
+        rules,
         versionNumber,
         dates: pdfScope === 'ACTIVE_BLOCK' && blockDates.length > 0 ? blockDates : undefined,
         split: pdfSplit,

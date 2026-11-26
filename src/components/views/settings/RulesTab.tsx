@@ -16,6 +16,7 @@ import { getRepository } from '../../../services/repository';
 import { RuleSyncService } from '../../../services/rules/ruleSyncService';
 import { Rule, RuleTemplateKey } from '../../../types';
 import { LATE_DUTY_RULE_WORDS, resolveRule } from '../../../services/engine/SchedulingEngine';
+import { PROFILE_ALLOCATION_RULE } from '../../../services/engine/profileAllocation';
 import { WEEK_HOURS_DEFAULT, WEEK_HOURS_RULE } from '../../../services/engine/weekHours';
 import { confirmDialog, notify } from '../../common/dialogs';
 import { Badge, Button, IconButton, Notice, cx } from '../../ui';
@@ -46,6 +47,8 @@ interface RuleDef {
   /** The sentence, with {value} (and {time}) where the inputs go. */
   sentence: string;
   help: string;
+  /** Shown when the rule is switched off (defaults to a generic message). */
+  offHelp?: string;
   value?: NumberField;
   /** The rule has a "late" time (params.thresholdTime). */
   hasTime?: boolean;
@@ -168,16 +171,27 @@ const GROUPS: RuleGroup[] = [
       },
     ],
   },
+  {
+    title: 'Doctor pairing',
+    description: 'Which nurses are paired with each doctor or department.',
+    rules: [
+      {
+        key: PROFILE_ALLOCATION_RULE.key,
+        id: PROFILE_ALLOCATION_RULE.id,
+        keywords: PROFILE_ALLOCATION_RULE.keywords,
+        title: 'Doctors in the profile',
+        sentence: 'A nurse with doctors or specialties in their profile only works with those.',
+        help: 'With Must, outside-profile nurses are only used as a last resort and need a pairing review before publishing. With Try to, outside-profile pairings are allowed when needed and shown as a check. Separate clinical eligibility in a nurse profile is always enforced.',
+        offHelp: 'Switched off: any eligible clinic nurse can work with any doctor. Separate clinical eligibility in a nurse profile is still enforced.',
+        softMeaning: 'Profile matches are preferred; outside-profile pairings are shown as a check and do not block publishing.',
+      },
+    ],
+  },
 ];
 
 /** Rules that are always applied; shown for information only. */
 const ALWAYS_ON: { key: RuleTemplateKey; title: string; sentence: string }[] = [
   { key: 'MAX_DUTIES_PER_DAY', title: 'One shift a day', sentence: 'A nurse works at most one shift a day.' },
-  {
-    key: 'STRICT_PROFILE_ALLOCATION',
-    title: 'Doctors in the profile',
-    sentence: 'A nurse with doctors or specialties in their profile only works with those.',
-  },
 ];
 
 const slug = (text: string) => text.toLowerCase().replace(/[^a-z0-9]+/g, '-');
@@ -451,7 +465,7 @@ export const RulesTab: React.FC<RulesTabProps> = ({ rules, setRules, loadData, t
                   <div className="min-w-0 flex-1">
                     <p className={cx('font-semibold', enabled ? 'text-ink' : 'text-ink-muted')}>{def.title}</p>
                     <p className={cx('mt-1 leading-8', enabled ? 'text-ink' : 'text-ink-muted')}>{renderSentence(def, rule, enabled)}</p>
-                    <p className="mt-0.5 text-ink-muted">{enabled ? def.help : 'Switched off: the roster generator and the roster check leave this rule out.'}</p>
+                    <p className="mt-0.5 text-ink-muted">{enabled ? def.help : def.offHelp || 'Switched off: the roster generator and the roster check leave this rule out.'}</p>
                   </div>
                   <div className="flex shrink-0 items-center gap-3 sm:pt-0.5">
                     <Strictness

@@ -1804,6 +1804,7 @@ export const SchedulesView: React.FC<SchedulesViewProps> = ({
                 leaveEntries={leaveEntries}
                 locks={locks}
                 roles={roles}
+                rules={rules}
                 availabilityRequests={availabilityRequests}
               />
             )}

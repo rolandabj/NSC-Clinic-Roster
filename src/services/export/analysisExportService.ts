@@ -152,7 +152,7 @@ export function buildRosterAnalysis(input: RosterAnalysisInput) {
 
   const availabilityRequests = [...new Map([...(clinicSetup?.availabilityRequests || []), ...inputRequests]
     .map(request => [request.id, request])).values()];
-  const coverageContext = { nurses, dutyWindows, leaveEntries, locks, roles, doctors, specialties, sessions, availabilityRequests };
+  const coverageContext = { nurses, dutyWindows, leaveEntries, locks, roles, doctors, specialties, sessions, rules, availabilityRequests };
   const dates = getScheduleDates(schedule.startDate, schedule.endDate);
   const inRange = (date: string) => date >= schedule.startDate && date <= schedule.endDate;
   const assignments = allAssignments.filter((a) => a.scheduleId === schedule.id && inRange(a.date));
@@ -289,7 +289,7 @@ export function buildRosterAnalysis(input: RosterAnalysisInput) {
         clinicalRoleId: a.clinicalRoleId || null,
         clinicalRole: isFloatShift(a) ? 'Float' : a.clinicalRoleId ? roleMap.get(a.clinicalRoleId)?.acronym || a.clinicalRoleId : null,
         float: isFloatShift(a),
-        allocation: allocationAssessment(a, nurse, { doctors, specialties, sessions }),
+        allocation: allocationAssessment(a, nurse, { doctors, specialties, sessions, rules }),
         preferenceRank: combinedRank,
         preferenceMatchedBy: combinedBy,
         source: a.source,
@@ -655,7 +655,7 @@ export function buildRosterAnalysis(input: RosterAnalysisInput) {
       fullTimeTargetSource: fullTime.source,
     },
     summary,
-    review: buildRosterReview(report, assignments, nurses, { doctors, specialties, sessions },
+    review: buildRosterReview(report, assignments, nurses, { doctors, specialties, sessions, rules },
       days.flatMap(day => day.publicHoliday ? [] : day.doctorSessions.map(session => ({ ...session, date: day.date })))),
     settings: {
       shiftTypes: dutyWindows.map((d) => ({

@@ -22,6 +22,7 @@ import {
   LeaveType,
   LockEntry,
   Nurse,
+  Rule,
   Schedule,
   SeniorityLevel,
   Specialty,
@@ -46,6 +47,7 @@ export interface RosterPdfOptions {
   sessions: DoctorSession[];
   roles: ClinicalRole[];
   specialties: Specialty[];
+  rules?: Rule[];
   locks?: LockEntry[];
   availabilityRequests?: AvailabilityRequest[];
   versionNumber?: number;
@@ -125,6 +127,7 @@ export async function exportRosterToPdf(options: RosterPdfOptions): Promise<Arra
     sessions,
     roles,
     specialties,
+    rules = [],
     versionNumber = schedule.activeVersionNumber || 1,
     split = false,
     includeNurses = true,
@@ -140,7 +143,7 @@ export async function exportRosterToPdf(options: RosterPdfOptions): Promise<Arra
   const leaveTypeMap = new Map(leaveTypes.map((l) => [l.id, l]));
   const seniorityMap = new Map(seniorityLevels.map((s) => [s.id, s]));
   const nurseMap = new Map(nurses.map((n) => [n.id, n]));
-  const coverageContext = { nurses, doctors, sessions, roles, specialties, leaveEntries,
+  const coverageContext = { nurses, doctors, sessions, roles, specialties, rules, leaveEntries,
     locks: options.locks || [], availabilityRequests: options.availabilityRequests || [] };
   const shiftByNurseDate = new Map(assignments.map((a) => [`${a.nurseId}_${a.date}`, a]));
 

@@ -2,6 +2,7 @@ import type { Assignment, Nurse } from '../../types';
 import { hasAllocationReview } from '../engine/allocationReview';
 import { assignmentDoctorIds, toMinutes } from '../engine/clinicModel';
 import { hasReviewedDoctorEligibility, outsideNurseList } from '../engine/nurseList';
+import { profileAllocationSetting } from '../engine/profileAllocation';
 import { publicationReport, type AllocationRefs } from '../publish/publicationChecks';
 import { problemRule } from '../validation/findingRule';
 import type { ValidationFinding, ValidationReport } from '../validation/ScheduleValidator';
@@ -10,15 +11,22 @@ import type { ValidationFinding, ValidationReport } from '../validation/Schedule
 export function allocationAssessment(assignment: Assignment, nurse: Nurse | undefined, refs: AllocationRefs) {
   const clinicalEligibility = !nurse ? 'MISSING_NURSE' : nurse.doctorEligibility == null ? 'LEGACY'
     : hasReviewedDoctorEligibility(nurse) ? 'REVIEWED' : 'UNREVIEWED';
-  const outside = nurse ? outsideNurseList(nurse, assignment, refs) : null;
+  const profilePolicy = profileAllocationSetting(refs.rules);
+  const rawOutside = nurse ? outsideNurseList(nurse, assignment, refs) : null;
+  const outside = rawOutside && (rawOutside.eligibility || profilePolicy.enabled) ? rawOutside : null;
   const exceptionReview = !outside ? 'NOT_REQUIRED' : outside.eligibility ? 'NOT_PERMITTED'
+    : !profilePolicy.hard ? 'NOT_REQUIRED'
     : hasAllocationReview(assignment) ? 'REVIEWED' : assignment.allocationReview ? 'STALE' : 'PENDING';
   return {
     clinicalEligibility, allowedByProfile: !!nurse && !outside, exceptionReview,
-    doctors: assignmentDoctorIds(assignment).map(doctorId => ({
-      doctorId, doctor: refs.doctors.find(d => d.id === doctorId)?.fullName || doctorId,
-      allowedByProfile: !!nurse && !outsideNurseList(nurse, { ...assignment, doctorId, secondDoctorId: undefined }, refs),
-    })),
+    doctors: assignmentDoctorIds(assignment).map(doctorId => {
+      const docOutside = nurse ? outsideNurseList(nurse, { ...assignment, doctorId, secondDoctorId: undefined }, refs) : null;
+      const effectiveOutside = docOutside && (docOutside.eligibility || profilePolicy.enabled) ? docOutside : null;
+      return {
+        doctorId, doctor: refs.doctors.find(d => d.id === doctorId)?.fullName || doctorId,
+        allowedByProfile: !!nurse && !effectiveOutside,
+      };
+    }),
   };
 }
 interface ReviewSession {

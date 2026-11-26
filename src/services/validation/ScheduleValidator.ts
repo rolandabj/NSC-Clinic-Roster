@@ -21,6 +21,7 @@ import { countHoursInRange, hoursCheckpoints, hoursHistoryOverlaps, resolveNurse
 import { hasAllocationReview } from '../engine/allocationReview';
 import { isAgreedException, isLastResortShift } from '../engine/lastResort';
 import { outsideNurseList } from '../engine/nurseList';
+import { profileAllocationSetting } from '../engine/profileAllocation';
 import { doctorPairingProblems } from '../engine/doctorPairing';
 import { separateLowAcuityCover, timedFloatRelief } from '../engine/lowAcuityLastResort';
 import { followingRosterFindings, mergeFollowingRosterFindings } from '../engine/surroundingRosterChecks';
@@ -150,7 +151,8 @@ export class ScheduleValidator {
     availabilityRequests = [...new Map([...(clinicSetup?.availabilityRequests || []), ...availabilityRequests]
       .map(r => [r.id, r])).values()];
     const presence = { leaveEntries, locks, availabilityRequests };
-    const doctorCoverage = { ...presence, nurses, roles, doctors, specialties, sessions };
+    const doctorCoverage = { ...presence, nurses, roles, doctors, specialties, sessions, rules };
+    const profileAllocation = profileAllocationSetting(rules);
     const rosterOverlaps = hoursHistoryOverlaps(schedule, clinicSetup?.hoursHistory);
     for (const overlap of rosterOverlaps) findings.push({
       id: `schedule-overlap-${overlap.first.id}-${overlap.second.id}`, category: 'RULE_VIOLATION', severity: 'ERROR',
@@ -267,7 +269,7 @@ export class ScheduleValidator {
               overlaps(duty.startTime, duty.endTime, s.startTime, s.endTime)))) {
             const plus = resolveRule(rules, 'MIN_ADDITIONAL_NURSE_OVER_DOCTORS', 'rule-nurse-plus-one', ['additional nurse', 'above doctors', 'plus one']);
             const floatContext = { assignments: dayAssignments, nurses, duties: dutyWindows, doctors,
-              specialties, sessions, roles, leave: leaveEntries, locks, requests: availabilityRequests, clinic,
+              specialties, sessions, roles, rules, leave: leaveEntries, locks, requests: availabilityRequests, clinic,
               minFreeNurses: plus?.enabled === false ? 0 : plus?.value ?? 1 };
             const relief = timedFloatRelief(floatContext, a);
             const cover = separateLowAcuityCover(floatContext, a);
@@ -941,41 +943,45 @@ export class ScheduleValidator {
           }
 
           // Rule H8: Strict Nurse Profile Allocation (Only pair with doctors or specialties in nurse profile)
+          // Separate clinical eligibility (`doctorEligibility`) is always enforced as an ERROR.
           const outside = outsideNurseList(nurse, currentAsgn, { doctors, specialties, sessions });
           // The generator's last resort (no nurse who lists this doctor was free) and an exception
-          // agreed by hand (a swap confirmed as one) are only a Check.
+          // agreed by hand (a swap confirmed as one) are only a Check. When the rule is Try to (SOFT),
+          // preference mismatches are Checks; when Off, preference mismatches are not reported.
           const lastResort = isLastResortShift(currentAsgn);
           const agreed = isAgreedException(currentAsgn) || hasAllocationReview(currentAsgn);
-          if (outside?.kind === 'DOCTOR') {
-            findings.push({
-              id: `h8-doctor-allocation-${nurse.id}-${date}`,
-              category: 'RULE_VIOLATION',
-              severity: !outside.eligibility && (lastResort || agreed) ? 'WARN' : 'ERROR',
-              message: outside.eligibility
-                ? `${nurse.fullName} is not eligible for ${outside.name} on ${formatDate(date)}. Review clinical eligibility in the nurse profile; a pairing exception cannot override it.`
-                : lastResort
-                ? `${nurse.fullName} is with ${outside.name} (${outside.specialtyName}) on ${formatDate(date)} as a last resort: none of the nurses who list this doctor was free.`
-                : agreed
-                ? `${nurse.fullName} is with ${outside.name} (${outside.specialtyName}) on ${formatDate(date)} as an agreed exception: this doctor isn't in their list.`
-                : `${nurse.fullName} is with ${outside.name} (${outside.specialtyName}) on ${formatDate(date)}, who isn't one of their doctors.`,
-              affectedNurseIds: [nurse.id],
-              cellRefs: [{ nurseId: nurse.id, date }],
-              date,
-            });
-          } else if (outside?.kind === 'SPECIALTY') {
-            findings.push({
-              id: `h8-specialty-allocation-${nurse.id}-${date}`,
-              category: 'RULE_VIOLATION',
-              severity: !outside.eligibility && agreed ? 'WARN' : 'ERROR',
-              message: outside.eligibility
-                ? `${nurse.fullName} is not eligible for ${outside.name} on ${formatDate(date)}. Review clinical eligibility in the nurse profile; a pairing exception cannot override it.`
-                : agreed
-                ? `${nurse.fullName} works in ${outside.name} on ${formatDate(date)} as an agreed exception: it isn't one of their specialties.`
-                : `${nurse.fullName} works in ${outside.name} on ${formatDate(date)}, which isn't one of their specialties.`,
-              affectedNurseIds: [nurse.id],
-              cellRefs: [{ nurseId: nurse.id, date }],
-              date,
-            });
+          if (outside && (outside.eligibility || profileAllocation.enabled)) {
+            if (outside.kind === 'DOCTOR') {
+              findings.push({
+                id: `h8-doctor-allocation-${nurse.id}-${date}`,
+                category: 'RULE_VIOLATION',
+                severity: outside.eligibility ? 'ERROR' : profileAllocation.soft || lastResort || agreed ? 'WARN' : 'ERROR',
+                message: outside.eligibility
+                  ? `${nurse.fullName} is not eligible for ${outside.name} on ${formatDate(date)}. Review clinical eligibility in the nurse profile; a pairing exception cannot override it.`
+                  : lastResort
+                  ? `${nurse.fullName} is with ${outside.name} (${outside.specialtyName}) on ${formatDate(date)} as a last resort: none of the nurses who list this doctor was free.`
+                  : agreed
+                  ? `${nurse.fullName} is with ${outside.name} (${outside.specialtyName}) on ${formatDate(date)} as an agreed exception: this doctor isn't in their list.`
+                  : `${nurse.fullName} is with ${outside.name} (${outside.specialtyName}) on ${formatDate(date)}, who isn't one of their doctors.`,
+                affectedNurseIds: [nurse.id],
+                cellRefs: [{ nurseId: nurse.id, date }],
+                date,
+              });
+            } else if (outside.kind === 'SPECIALTY') {
+              findings.push({
+                id: `h8-specialty-allocation-${nurse.id}-${date}`,
+                category: 'RULE_VIOLATION',
+                severity: outside.eligibility ? 'ERROR' : profileAllocation.soft || agreed ? 'WARN' : 'ERROR',
+                message: outside.eligibility
+                  ? `${nurse.fullName} is not eligible for ${outside.name} on ${formatDate(date)}. Review clinical eligibility in the nurse profile; a pairing exception cannot override it.`
+                  : agreed
+                  ? `${nurse.fullName} works in ${outside.name} on ${formatDate(date)} as an agreed exception: it isn't one of their specialties.`
+                  : `${nurse.fullName} works in ${outside.name} on ${formatDate(date)}, which isn't one of their specialties.`,
+                affectedNurseIds: [nurse.id],
+                cellRefs: [{ nurseId: nurse.id, date }],
+                date,
+              });
+            }
           }
 
           // Rule S1: Consecutive late duties ending at or after the rule's threshold time

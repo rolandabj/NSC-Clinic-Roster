@@ -224,8 +224,8 @@ const WorkbookGridView: React.FC<WorkbookGridProps> = ({
 
   // Lookup maps
   const cellLookups = useMemo(
-    () => cellLookupsOf({ dutyWindows, doctors, roles, specialties, leaveTypes, sessions }),
-    [dutyWindows, doctors, roles, specialties, leaveTypes, sessions]
+    () => cellLookupsOf({ dutyWindows, doctors, roles, specialties, leaveTypes, sessions, rules }),
+    [dutyWindows, doctors, roles, specialties, leaveTypes, sessions, rules]
   );
   const { dutyMap, doctorMap, specialtyMap, roleMap } = cellLookups;
   const nurseMap = useMemo(() => new Map(nurses.map((n) => [n.id, n])), [nurses]);
@@ -859,7 +859,7 @@ const WorkbookGridView: React.FC<WorkbookGridProps> = ({
     if (editorCategory === 'DUTY') {
       const index = nextAssignments.findIndex(a => a.nurseId === nurseId && a.date === date);
       nextAssignments[index] = recordManualDoctorOverlaps(nextAssignments[index], nextAssignments,
-        { nurses, doctors, sessions, specialties, roles, leaveEntries: nextLeaves, locks: nextLocks,
+        { nurses, doctors, sessions, specialties, roles, rules, leaveEntries: nextLeaves, locks: nextLocks,
           availabilityRequests, dutyWindows }, authService.getCurrentUser()?.uid || '', new Date().toISOString());
     }
     emitCellEdit(nextAssignments, nextLocks, nextLeaves);
@@ -932,7 +932,7 @@ const WorkbookGridView: React.FC<WorkbookGridProps> = ({
       return;
     }
     pasted = recordManualDoctorOverlaps(pasted, [...filtered, pasted], { nurses, doctors, sessions, specialties, roles,
-      leaveEntries, locks, availabilityRequests, dutyWindows }, authService.getCurrentUser()?.uid || '', new Date().toISOString());
+      rules, leaveEntries, locks, availabilityRequests, dutyWindows }, authService.getCurrentUser()?.uid || '', new Date().toISOString());
     onAssignmentsChange([...filtered, pasted]);
   };
 
@@ -1257,6 +1257,7 @@ const WorkbookGridView: React.FC<WorkbookGridProps> = ({
           specialties={specialties}
           specialtyMap={specialtyMap}
           holidayByDate={holidayByDate}
+          rules={rules}
           onClose={() => setIsEditorOpen(false)}
           onSave={handleSaveEditorAssignment}
           onClear={() => handleDeleteCellAssignment(editorTarget.nurseId, editorTarget.date)}

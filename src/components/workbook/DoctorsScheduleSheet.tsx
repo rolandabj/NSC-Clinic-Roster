@@ -8,7 +8,7 @@ import {
   Search,
   RefreshCw,
 } from 'lucide-react';
-import { Doctor, DoctorSession, Specialty, Schedule, Assignment, Nurse, DutyWindow, LeaveEntry, LockEntry, ClinicalRole, AvailabilityRequest } from '../../types';
+import { Doctor, DoctorSession, Specialty, Schedule, Assignment, Nurse, DutyWindow, LeaveEntry, LockEntry, ClinicalRole, AvailabilityRequest, Rule } from '../../types';
 import { doctorSessionsOn } from '../../services/engine/clinicModel';
 import { doctorSessionCoverView } from './doctorSessionCoverView';
 import { formatDate } from '../../utils/dateUtils';
@@ -37,6 +37,7 @@ interface DoctorsScheduleSheetProps {
   leaveEntries?: LeaveEntry[];
   locks?: LockEntry[];
   roles?: ClinicalRole[];
+  rules?: Rule[];
   availabilityRequests?: AvailabilityRequest[];
 }
 
@@ -58,6 +59,7 @@ export const DoctorsScheduleSheet: React.FC<DoctorsScheduleSheetProps> = ({
   leaveEntries = [],
   locks = [],
   roles = [],
+  rules = [],
   availabilityRequests = [],
 }) => {
   const [selectedSpecialty, setSelectedSpecialty] = useState<string>('ALL');
@@ -404,7 +406,7 @@ export const DoctorsScheduleSheet: React.FC<DoctorsScheduleSheetProps> = ({
                   {displayedDates.map((dateStr) => {
                     const sess = doctorSessionsOn(sessions, dateStr).find(s => s.doctorId === doc.id);
                     const cover = sess ? doctorSessionCoverView(sess, assignments || [], dutyWindows, {
-                      nurses, roles, doctors, specialties, sessions, leaveEntries, locks, availabilityRequests,
+                      nurses, roles, doctors, specialties, sessions, rules, leaveEntries, locks, availabilityRequests,
                     }) : null;
                     const pairedNurse = cover?.rows[0] ? nurses.find(n => n.id === cover.rows[0].nurseId) : null;
                     const coveringNurseCount = new Set(cover?.rows.map(r => r.nurseId)).size;

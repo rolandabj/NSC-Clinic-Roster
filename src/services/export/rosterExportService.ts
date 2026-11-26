@@ -115,7 +115,7 @@ export async function exportRosterToExcel(options: RosterExportOptions) {
   const specialtyMap = new Map(specialties.map((s) => [s.id, s]));
   const seniorityMap = new Map(seniorityLevels.map((s) => [s.id, s]));
   const leaveTypeMap = new Map(leaveTypes.map((l) => [l.id, l]));
-  const coverageContext = { nurses, doctors, sessions, roles, specialties, leaveEntries,
+  const coverageContext = { nurses, doctors, sessions, roles, specialties, rules, leaveEntries,
     locks: options.locks || [], availabilityRequests: options.availabilityRequests || [] };
 
   const wb = XLSX.utils.book_new();

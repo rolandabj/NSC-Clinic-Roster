@@ -128,7 +128,7 @@ export const PublishModal: React.FC<PublishModalProps> = ({
   const [allocationDrafts, setAllocationDrafts] = useState<AllocationDrafts>({});
   const publishAssignments = applyAllocationDrafts(assignments, allocationDrafts, authService.getCurrentUser()?.uid || '', new Date().toISOString());
   const validationReport = baseValidationReport
-    ? publicationReport(baseValidationReport, publishAssignments, nurses, { doctors, specialties, sessions }) : null;
+    ? publicationReport(baseValidationReport, publishAssignments, nurses, { doctors, specialties, sessions, rules }) : null;
   const [acknowledgeWarnings, setAcknowledgeWarnings] = useState(false);
 
   // Version & Mode Details
@@ -407,7 +407,7 @@ export const PublishModal: React.FC<PublishModalProps> = ({
     const approvedAssignments = applyAllocationDrafts(assignments, allocationDrafts, authService.getCurrentUser()?.uid || '', new Date().toISOString());
     const freshBase = ScheduleValidator.validate(schedule, approvedAssignments, nurses, seniorityLevels, dutyWindows, sessions,
       leaveEntries, locks, roles, rules, workingHoursPeriods, specialties, doctors, leaveTypes, setup, setup.availabilityRequests);
-    const freshCheck = publicationReport(freshBase, approvedAssignments, nurses, { doctors, specialties, sessions });
+    const freshCheck = publicationReport(freshBase, approvedAssignments, nurses, { doctors, specialties, sessions, rules });
     setValidationReport(freshBase);
     if (freshCheck.errorCount > 0) throw new Error('The roster has problems that must be fixed before publishing. Review Problems and try again.');
     hoursHistoryRef.current = setup.hoursHistory;
@@ -912,7 +912,7 @@ export const PublishModal: React.FC<PublishModalProps> = ({
               </div>
             </dl>
 
-            <AllocationReviews assignments={assignments} nurses={nurses} refs={{ doctors, specialties, sessions }}
+            <AllocationReviews assignments={assignments} nurses={nurses} refs={{ doctors, specialties, sessions, rules }}
               drafts={allocationDrafts} onChange={drafts => { setAllocationDrafts(drafts); setAcknowledgeWarnings(false); }} />
 
             {validationReport.errorCount > 0 && (

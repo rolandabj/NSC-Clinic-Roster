@@ -38,6 +38,7 @@ import {
 import { isExclusiveNurseClinic } from './nurseClinicUtils';
 import { FLOAT_ROLE_ID, isFloatShift } from './floatShift';
 import { outsideNurseList } from './nurseList';
+import { profileAllocationSetting } from './profileAllocation';
 import { fillTimedDoctorGaps, normalizeGeneratedDoctorCoverage, type TimedAllocationContext } from './timedAllocation';
 import { assignmentCanCoverDoctor, nurseIsAvailable } from './assignmentPresence';
 import { LAST_RESORT_NOTE } from './lastResort';
@@ -507,6 +508,11 @@ export class SchedulingEngine {
     // Most hours in any 7 days in a row (Hard Rule H9), across rosters
     const weekHours = weekHoursSetting(resolveRule(rules, WEEK_HOURS_RULE.key, WEEK_HOURS_RULE.id, WEEK_HOURS_RULE.keywords));
     const weekHoursEnforced = weekHours.enabled && weekHours.hard;
+
+    // Doctors in the profile (Rule H8): HARD = in-profile first + last-resort fallback;
+    // SOFT = prefer in-profile, allow fallback without last-resort gate; OFF = ignore preference lists.
+    // Separate clinical eligibility (`nurse.doctorEligibility`) is always enforced.
+    const profileAllocation = profileAllocationSetting(rules);
 
     const nurseClinicRole = roles.find(
       (r) => r.id === 'role-nurse-clinic' || r.acronym === 'NC' || r.name.toLowerCase().includes('nurse clinic')
@@ -1114,6 +1120,7 @@ export class SchedulingEngine {
       if (nurse.doctorEligibility != null) return !outsideNurseList(nurse,
         { kind: 'DOCTOR', doctorId, date: session?.date || schedule.startDate },
         { doctors, specialties, sessions: session ? [session] : sessions });
+      if (!profileAllocation.enabled) return true;
       return isNurseAllocatedToDoctorOrSpecialty(nurse, doctorId, undefined, doctorSpecialtyIds(doctorId, session));
     };
 
@@ -1130,6 +1137,7 @@ export class SchedulingEngine {
      * Doctors and specialties share one list, so the ranks compare directly.
      */
     const pairingRank = (nurse: Nurse, doctorId: string, session?: DoctorSession): number => {
+      if (!profileAllocation.enabled) return Infinity;
       const specs = sessionSpecialties(doctorId, session);
       return Math.min(
         Infinity,
@@ -1148,7 +1156,7 @@ export class SchedulingEngine {
     const coverageAvailability = { leaveEntries, locks, availabilityRequests: requests };
     const presentShift = (a: Assignment) => dutyMapGlobal.has(a.dutyWindowId) &&
       nurseIsAvailable(nurseMap.get(a.nurseId), a.date, coverageAvailability);
-    const doctorCoverageContext = { ...coverageAvailability, nurses: sortedNurses, roles, doctors, specialties, sessions };
+    const doctorCoverageContext = { ...coverageAvailability, nurses: sortedNurses, roles, doctors, specialties, sessions, rules };
     const canCoverDoctor = (a: Assignment, doctorId: string) => presentShift(a) &&
       assignmentCanCoverDoctor(a, doctorCoverageContext, doctorId) &&
       effectiveDoctorCoverage(a, dutyMapGlobal.get(a.dutyWindowId), doctorSessionsOn(sessions, a.date)).some(r => r.doctorId === doctorId);
@@ -1643,7 +1651,7 @@ export class SchedulingEngine {
             const paired = { ...own, dutyWindowId: duty.id, secondDoctorId: session.doctorId };
             if (!keepsFreeNursesToday(existingToday().map(a => a.id === own.id ? paired : a))) continue;
             const coverContext = { assignments: existingToday().map(a => a.id === own.id ? paired : a),
-              nurses: sortedNurses, duties: dutyWindows, doctors, specialties, sessions, roles,
+              nurses: sortedNurses, duties: dutyWindows, doctors, specialties, sessions, roles, rules,
               leave: leaveEntries, locks, requests, clinic, minFreeNurses: minAdditionalNurses };
             const cover = separateLowAcuityCover(coverContext, paired);
             if (cover.searchLimited) continue;
@@ -2190,7 +2198,8 @@ export class SchedulingEngine {
               }
               if (asgn.kind === 'SPECIALTY') {
                 if (!senior.isClinicNurse || isExclusiveNurseClinic(senior, roles)) continue;
-                if (outsideNurseList(senior, asgn, { doctors, specialties, sessions })) continue;
+                const outsideSpec = outsideNurseList(senior, asgn, { doctors, specialties, sessions });
+                if (outsideSpec && (outsideSpec.eligibility || profileAllocation.enabled)) continue;
               }
               if (isNurseClinicAssignment(asgn) && !canBeFreeNurse(senior, roles)) continue;
               if (asgn.kind === 'CLINICAL_ROLE' && asgn.clinicalRoleId) {
@@ -2538,7 +2547,7 @@ export class SchedulingEngine {
             doctorId: sess.doctorId,
             locked: false,
             source: 'GENERATED',
-            note: fromOwnNurses ? undefined : LAST_RESORT_NOTE,
+            note: fromOwnNurses || !profileAllocation.hard ? undefined : LAST_RESORT_NOTE,
           },
           isWeekend,
           false,
@@ -2585,7 +2594,7 @@ export class SchedulingEngine {
           kind: 'DOCTOR',
           doctorId: sess.doctorId,
           clinicalRoleId: undefined,
-          note: ownNurse
+          note: ownNurse || !profileAllocation.hard
             ? `Second nurse with the doctor for ${best.cover < gapMinutes ? 'part of ' : ''}the hours his first nurse can't cover`
             : LAST_RESORT_NOTE,
         });
@@ -2851,7 +2860,7 @@ export class SchedulingEngine {
                 ? {
                     kind: 'DOCTOR' as const,
                     doctorId: gap.doctorId,
-                    note: canWorkWithDoctor(nurse, gap.doctorId, gap)
+                    note: canWorkWithDoctor(nurse, gap.doctorId, gap) || !profileAllocation.hard
                       ? "Second nurse with the doctor for the hours his first nurse can't cover"
                       : LAST_RESORT_NOTE,
                   }
@@ -2885,7 +2894,7 @@ export class SchedulingEngine {
       canCover: (a, session) => assignmentCanCoverDoctor(a, doctorCoverageContext, session.doctorId),
       canPair: (nurseId, session) => {
         const nurse = nurseMap.get(nurseId);
-        return !!nurse && canWorkWithDoctor(nurse, session.doctorId, session);
+        return !!nurse && (profileAllocation.hard ? canWorkWithDoctor(nurse, session.doctorId, session) : canFallbackWithDoctor(nurse, session));
       },
       canExtend: (assignment, duty) => {
         const nurse = nurseMap.get(assignment.nurseId);
@@ -2913,15 +2922,14 @@ export class SchedulingEngine {
       assignments: beforeRepair, dates: datesList, sessions, nurses: sortedNurses,
       duties: dutyWindows, roles, clinic, minFreeNurses: plusOneEnabled ? minAdditionalNurses : 0,
       availability: { leaveEntries, locks, availabilityRequests: requests },
-      canCover: (a, sess) => assignmentCanCoverDoctor(a, { nurses: sortedNurses, roles, doctors, specialties, sessions,
-        leaveEntries, locks, availabilityRequests: requests }, sess.doctorId),
+      canCover: (a, sess) => assignmentCanCoverDoctor(a, doctorCoverageContext, sess.doctorId),
       hoursCheckpoints: checkpoints.filter(end => end < schedule.endDate),
       movable: a => inFill(a.date) && !protectedFromBefore.has(a.id) && !a.secondDoctorId,
       canWorkOnDate: (id, date) => inFill(date) && !isOnApprovedLeave(id, date) && !hasDayOffLock(id, date) &&
         (!hasPendingTimeOff(id, date) || resultAssignmentsMap.has(`${id}_${date}`)),
       canPair: (id, sess) => {
         const nurse = nurseMap.get(id);
-        return !!nurse && canWorkWithDoctor(nurse, sess.doctorId, sess);
+        return !!nurse && (profileAllocation.hard ? canWorkWithDoctor(nurse, sess.doctorId, sess) : canFallbackWithDoctor(nurse, sess));
       },
       validate: list => ScheduleValidator.validate(schedule, list, sortedNurses, seniorityLevels,
         dutyWindows, sessions, leaveEntries, locks, roles, rules, workingHoursPeriods, specialties,
@@ -2940,7 +2948,7 @@ export class SchedulingEngine {
     // Top up and repair can create new Float duties. Remove avoidable generated pairs
     // after those steps without changing hours, dates, retained shifts or pinned duties.
     const separateCover = applySeparateFloatCover({ assignments: [...resultAssignmentsMap.values()], nurses: sortedNurses,
-      duties: dutyWindows, doctors, specialties, sessions, roles, leave: leaveEntries, locks, requests, clinic,
+      duties: dutyWindows, doctors, specialties, sessions, roles, rules, leave: leaveEntries, locks, requests, clinic,
       minFreeNurses: plusOneEnabled ? minAdditionalNurses : 0,
       movable: a => a.source === 'GENERATED' && !protectedFromBefore.has(a.id) && inFill(a.date) },
       a => inFill(a.date) && !a.locked && a.source === 'GENERATED' && !protectedFromBefore.has(a.id));

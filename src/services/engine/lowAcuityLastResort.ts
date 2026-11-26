@@ -1,8 +1,9 @@
-import type { Assignment, AvailabilityRequest, ClinicalRole, Doctor, DoctorSession, DutyWindow, LeaveEntry, LockEntry, Nurse, Specialty } from '../../types';
+import type { Assignment, AvailabilityRequest, ClinicalRole, Doctor, DoctorSession, DutyWindow, LeaveEntry, LockEntry, Nurse, Rule, Specialty } from '../../types';
 import { assignmentCoversDoctor, assignmentDoctorIds, canBeFreeNurse, coverageSlots, doctorSessionsOn, isFreeDuring, overlaps, uncoveredParts, effectiveDoctorCoverage, freeDoctorIntervals, simultaneousDoctorIntervals, type ResolvedClinicSetup } from './clinicModel';
 import { doctorPairingProblems } from './doctorPairing';
 import { isFloatShift } from './floatShift';
 import { outsideNurseList } from './nurseList';
+import { profileAllocationSetting } from './profileAllocation';
 import { isExclusiveNurseClinic } from './nurseClinicUtils';
 import { assignmentCanCoverDoctor, nurseIsAvailable } from './assignmentPresence';
 import { subtractDoctorCoverage, withDoctorCoverage } from './timedAllocation';
@@ -17,6 +18,7 @@ export interface FloatCoverContext {
   specialties: Specialty[];
   sessions: DoctorSession[];
   roles: ClinicalRole[];
+  rules?: readonly Rule[];
   leave: LeaveEntry[];
   locks: LockEntry[];
   requests: AvailabilityRequest[];
@@ -34,7 +36,7 @@ export interface FloatReplacement {
 export interface FloatCoverResult { replacement?: FloatReplacement; searchLimited: boolean }
 
 const coverageContext = (ctx: FloatCoverContext) => ({ nurses: ctx.nurses, roles: ctx.roles, doctors: ctx.doctors,
-  specialties: ctx.specialties, sessions: ctx.sessions, leaveEntries: ctx.leave, locks: ctx.locks, availabilityRequests: ctx.requests });
+  specialties: ctx.specialties, sessions: ctx.sessions, rules: ctx.rules, leaveEntries: ctx.leave, locks: ctx.locks, availabilityRequests: ctx.requests });
 
 /** A preference exception may provide separate cover, but never clinical permission. */
 function canProvideCover(ctx: FloatCoverContext, assignment: Assignment, doctorId?: string): boolean {
@@ -46,11 +48,13 @@ function canProvideCover(ctx: FloatCoverContext, assignment: Assignment, doctorI
 function withCoverNote(ctx: FloatCoverContext, assignment: Assignment, note: string): Assignment {
   const nurse = ctx.nurses.find(n => n.id === assignment.nurseId);
   const outside = nurse && outsideNurseList(nurse, assignment, ctx);
-  return { ...assignment, note: outside && !outside.eligibility ? LAST_RESORT_NOTE
+  const stampLastResort = !!outside && !outside.eligibility && profileAllocationSetting(ctx.rules).hard;
+  return { ...assignment, note: stampLastResort ? LAST_RESORT_NOTE
     : isLastResortShift({ note }) ? 'Separate doctor cover using available Float time' : note };
 }
 
 function preferenceRank(ctx: FloatCoverContext, assignment: Assignment, doctorId: string): number {
+  if (!profileAllocationSetting(ctx.rules).enabled) return 0;
   const nurse = ctx.nurses.find(n => n.id === assignment.nurseId);
   if (!nurse) return Infinity;
   const proposal = { ...assignment, kind: 'DOCTOR' as const, doctorId, secondDoctorId: undefined };

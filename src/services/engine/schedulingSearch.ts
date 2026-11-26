@@ -6,6 +6,7 @@ import { assignmentDoctorIds, canBeFreeNurse, coverageSlots, doctorSessionsOn, e
   isFreeDuring, nurseClinicRoleOf, resolveClinicSetup, toMinutes, overlaps } from './clinicModel';
 import { checkAssignment } from './assignmentChecks';
 import { outsideNurseList } from './nurseList';
+import { profileAllocationSetting } from './profileAllocation';
 import { isExclusiveNurseClinic } from './nurseClinicUtils';
 import { FLOAT_ROLE_ID, isFloatShift } from './floatShift';
 import { LAST_RESORT_NOTE } from './lastResort';
@@ -106,7 +107,8 @@ export async function searchSchedule(input: SchedulingSearchInput, options: Sche
   const daySessions = new Map(dates.map(date => [date, clinic.holidays.has(date) ? [] : doctorSessionsOn(sessions, date)]));
   const requests = [...new Map([...(input.clinicSetup?.availabilityRequests || []), ...(input.availabilityRequests || [])].map(r => [r.id, r])).values()];
   const presence = { leaveEntries: input.leaveEntries, locks: input.locks, availabilityRequests: requests };
-  const coverContext = { ...presence, nurses, roles: input.roles, doctors, specialties, sessions };
+  const coverContext = { ...presence, nurses, roles: input.roles, doctors, specialties, sessions, rules: input.rules };
+  const profileAllocation = profileAllocationSetting(input.rules);
   const baseline = new Map((input.baselineAssignments || input.initialAssignments).map(a => [cell(a), a]));
   const fixed = (a: Assignment) => !selected.has(a.date) || a.locked || a.source === 'LOCK' || a.source === 'MANUAL' && input.keepManual !== false;
   const movable = (a: Assignment) => selected.has(a.date) && !a.locked && a.source === 'GENERATED' && !input.locks.some(l => l.nurseId === a.nurseId && l.date === a.date);
@@ -237,7 +239,7 @@ export async function searchSchedule(input: SchedulingSearchInput, options: Sche
       if (!extra.length) return undefined;
     }
     const next = withDoctorCoverage(base, [...own, ...extra]);
-    const outside = assignmentDoctorIds(next).some(doctorId => !!outsideNurseList(nurse, { ...next, doctorId, secondDoctorId: undefined }, { doctors, specialties, sessions }));
+    const outside = profileAllocation.hard && assignmentDoctorIds(next).some(doctorId => !!outsideNurseList(nurse, { ...next, doctorId, secondDoctorId: undefined }, { doctors, specialties, sessions }));
     next.note = outside ? LAST_RESORT_NOTE : 'Doctor cover improved by schedule search';
     return next;
   }
@@ -336,7 +338,7 @@ export async function searchSchedule(input: SchedulingSearchInput, options: Sche
       movable, present, canCover: (a, s: DoctorSession) => assignmentCanCoverDoctor(a, coverContext, s.doctorId),
       canPair: (nurseId, s) => eligible(nurseMap.get(nurseId)!, s.doctorId, s.date) });
     const separate = applySeparateFloatCover({ assignments: normalized, nurses, duties: input.dutyWindows, doctors, specialties,
-      sessions, roles: input.roles, leave: input.leaveEntries, locks: input.locks, requests, clinic, minFreeNurses: minFree, movable }, movable);
+      sessions, roles: input.roles, rules: input.rules, leave: input.leaveEntries, locks: input.locks, requests, clinic, minFreeNurses: minFree, movable }, movable);
     if (objective.admissible(initial, separate)) initial = separate;
   }
   const initialFindings = objective.validate(initial);
